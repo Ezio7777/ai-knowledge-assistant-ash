@@ -1,0 +1,15 @@
+{
+  "expo": {
+    "name": "AI Knowledge Assistant",
+    "slug": "ai-knowledge-assistant",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "com.example.aiknowledgeassistant"
+    },
+    "ios": {
+      "bundleIdentifier": "com.example.aiknowledgeassistant"
+    }
+  }
+}

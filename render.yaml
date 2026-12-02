@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: ai-knowledge-assistant
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false

@@ -1,0 +1,28 @@
+ACME TECHNOLOGIES PVT. LTD. - HUMAN RESOURCES POLICY MANUAL
+Version 3.2 | Effective 1 January 2026 | Applies to all full-time employees
+
+1. PURPOSE
+This policy describes leave entitlements and working arrangements for all full-time employees of Acme Technologies. It is intended to ensure fair and consistent treatment across all teams and locations.
+
+2. ANNUAL LEAVE
+2.1 Entitlement: Every full-time employee is entitled to 24 days of paid annual leave per calendar year. Leave accrues at 2 days per month of completed service.
+2.2 Carry forward: Up to 5 unused annual leave days may be carried forward to the next calendar year. Carried-forward days expire on 31 March.
+2.3 Requests: Leave requests must be submitted through the HR portal at least 14 days in advance for leave longer than 3 consecutive days. Shorter leave requires 3 working days' notice. Manager approval is required.
+2.4 Public holidays: Acme observes 12 public holidays per year. These are in addition to annual leave.
+2.5 Encashment: Up to 10 unused annual leave days may be encashed at the time of resignation or retirement.
+
+3. SICK LEAVE
+3.1 Entitlement: Employees receive 10 days of paid sick leave per calendar year. Sick leave does not carry forward.
+3.2 Medical certificate: A medical certificate from a registered doctor is required for sick leave of more than 2 consecutive days.
+3.3 Notification: Employees must inform their manager before the start of the working day, by phone or message, if they are unable to work due to illness.
+3.4 Extended illness: For illness exceeding 10 days, employees may apply for up to 30 days of unpaid medical leave with HR approval.
+
+4. REMOTE WORK
+4.1 Hybrid model: Employees may work remotely up to 3 days per week. Core in-office days are Tuesday and Thursday.
+4.2 Eligibility: Remote work is available after the successful completion of the 3-month probation period.
+4.3 Equipment: Acme provides a laptop and a one-time home office allowance of INR 15,000. Employees must use the company VPN when accessing internal systems.
+4.4 Working hours: Remote employees must be available during core hours, 10:00 to 16:00 IST, and respond to messages within a reasonable time.
+4.5 Work from another city or country: Requires written approval from the department head and HR, for a maximum of 30 days per year.
+
+5. CONTACT
+Questions about this policy should be sent to hr@acme.example or raised through the HR portal.
