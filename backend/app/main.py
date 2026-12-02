@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from . import rag
 from .agent import run_agent
 from .config import GEMINI_API_KEY, TASKS_DB, UPLOAD_DIR
+from .mcp_client import McpSession
 
 app = FastAPI(title="AI Knowledge Assistant")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -32,6 +33,16 @@ class ChatRequest(BaseModel):
 @app.get("/health")
 def health():
     return {"status": "ok", "gemini_key_set": bool(GEMINI_API_KEY)}
+
+
+@app.get("/mcp/check")
+async def mcp_check():
+    """Starts the MCP server and lists its tools. Open this in a browser to debug MCP."""
+    try:
+        async with McpSession() as m:
+            return {"ok": True, "tools": await m.list_tools()}
+    except Exception as e:
+        raise HTTPException(502, str(e))
 
 
 @app.post("/upload")

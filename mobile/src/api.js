@@ -78,6 +78,7 @@ export const sendChat = (message) =>
 export const uploadDocument = (file) => {
   // Make sure the file name has an extension (the server decides the type from it)
   let name = file.name || 'document';
+  try { name = decodeURIComponent(name); } catch (e) { /* keep as is */ } // iOS gives names like %20
   const isPdf = (file.mimeType || '').includes('pdf') || /\.pdf$/i.test(name);
   if (!/\.(pdf|txt)$/i.test(name)) name += isPdf ? '.pdf' : '.txt';
 

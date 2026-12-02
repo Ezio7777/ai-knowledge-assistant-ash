@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Animated, FlatList, Keyboard, Platform, ScrollView,
+  Animated, FlatList, Keyboard, Platform,
   StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import { sendChat } from '../api';
@@ -15,6 +15,12 @@ const SUGGESTIONS = [
   { icon: '✅', text: 'Create a task to review the annual leave policy tomorrow.' },
   { icon: '🕒', text: 'What is the current date and time?' },
 ];
+
+// JSON for display; very long results are cut so the card stays small
+const pretty = (v) => {
+  const t = JSON.stringify(v, null, 2) || '';
+  return t.length > 1500 ? t.slice(0, 1500) + '\n…' : t;
+};
 
 const TOOL_ICON = { search_documents: '🔍', create_task: '✅', get_current_datetime: '🕒' };
 
@@ -43,11 +49,9 @@ function StepsCard({ steps }) {
             <View key={i} style={styles.step}>
               <Text style={styles.stepTool}>{TOOL_ICON[s.tool] || '🛠'} {i + 1}. {s.tool}</Text>
               <Text style={styles.stepLabel}>args</Text>
-              <Text style={styles.mono}>{JSON.stringify(s.args, null, 2)}</Text>
+              <Text style={styles.mono}>{pretty(s.args)}</Text>
               <Text style={styles.stepLabel}>result</Text>
-              <ScrollView style={{ maxHeight: 160 }} nestedScrollEnabled>
-                <Text style={styles.mono}>{JSON.stringify(s.result, null, 2)}</Text>
-              </ScrollView>
+              <Text style={styles.mono}>{pretty(s.result)}</Text>
             </View>
           ))}
         </FadeIn>
@@ -70,6 +74,11 @@ export default function ChatScreen({ docs }) {
     const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKb(false));
     return () => { show.remove(); hide.remove(); };
   }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 120);
+    return () => clearTimeout(t);
+  }, [messages.length, loading]);
 
   async function send(text) {
     const msg = (text ?? input).trim();
@@ -124,10 +133,9 @@ export default function ChatScreen({ docs }) {
         data={messages}
         keyExtractor={(_, i) => String(i)}
         renderItem={renderItem}
-        contentContainerStyle={{ padding: 14, flexGrow: 1 }}
+        contentContainerStyle={{ padding: 14, paddingBottom: 24, flexGrow: 1 }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-        onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
         ListEmptyComponent={
           <View>
             <FadeIn><Text style={styles.hint}>Ready. Try one of these:</Text></FadeIn>
