@@ -45,6 +45,13 @@ export default function DocumentsScreen({ b }) {
     ]);
   }
 
+  function confirmDeleteTask(t) {
+    Alert.alert('Delete task', `Delete "${t.title}"?`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => b.removeTask(t.id) },
+    ]);
+  }
+
   return (
     <ScrollView
       contentContainerStyle={{ padding: 16, paddingBottom: 48 }}
@@ -96,6 +103,9 @@ export default function DocumentsScreen({ b }) {
               <Text style={styles.sub}>  #{t.id} · created {String(t.created_at).replace('T', ' ').slice(0, 16)}</Text>
             </View>
           </View>
+          <TouchableOpacity onPress={() => confirmDeleteTask(t)} style={styles.delBtn} activeOpacity={0.6}>
+            <Text style={styles.delText}>Delete</Text>
+          </TouchableOpacity>
         </FadeIn>
       ))}
     </ScrollView>

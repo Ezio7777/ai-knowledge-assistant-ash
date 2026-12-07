@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
-import { deleteDocument, getTasks, listDocuments, uploadDocument } from './api';
+import { BASE_URL, checkHealth, deleteDocument, deleteTask, getTasks, listDocuments, uploadDocument } from './api';
 
 // All server data + actions in one place, shared by both tabs.
 export default function useBackend() {
@@ -12,6 +12,7 @@ export default function useBackend() {
   const [refreshing, setRefreshing] = useState(false); // pull-to-refresh
   const [uploading, setUploading] = useState(false);
   const [notice, setNotice] = useState(null);  // {type: 'ok' | 'error', text}
+  const [online, setOnline] = useState(null);   // null = unknown, true/false = server reachable right now
   const hasData = useRef(false);
 
   const refresh = useCallback(async (pull = false) => {
@@ -38,6 +39,20 @@ export default function useBackend() {
     return () => sub.remove();
   }, [refresh]);
 
+  // Check the server every 8 seconds so the status dot is always the truth
+  useEffect(() => {
+    let alive = true;
+    const ping = async () => {
+      try { await checkHealth(); if (alive) setOnline(true); } catch (e) { if (alive) setOnline(false); }
+    };
+    ping();
+    const id = setInterval(ping, 8000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
+
+  // When the server comes back, load the data again
+  useEffect(() => { if (online && error) refresh(); }, [online]);
+
   // Success messages disappear by themselves
   useEffect(() => {
     if (!notice || notice.type !== 'ok') return;
@@ -58,7 +73,17 @@ export default function useBackend() {
       setNotice({ type: 'ok', text: `Indexed ${out.file} (${out.chunks} chunks)` });
       await refresh();
     } catch (e) {
-      setNotice({ type: 'error', text: e.message });
+      let text = e.message;
+      if (e.kind === 'network' || e.kind === 'timeout') {
+        // Find out WHY: is the server unreachable, or did only the file fail to send?
+        try {
+          await checkHealth();
+          text = `The server is reachable, but the file could not be sent (${e.message}) Try another file, or save it to the Files app first.`;
+        } catch (h) {
+          text = `Cannot reach the server at ${BASE_URL}. Check that the backend is running and the phone is on the same Wi-Fi as the computer. Test: open ${BASE_URL}/health in Safari.`;
+        }
+      }
+      setNotice({ type: 'error', text });
     } finally {
       setUploading(false);
     }
@@ -73,10 +98,19 @@ export default function useBackend() {
     }
   }, [refresh]);
 
+  const removeTask = useCallback(async (id) => {
+    try {
+      await deleteTask(id);
+      await refresh();
+    } catch (e) {
+      setNotice({ type: 'error', text: e.message });
+    }
+  }, [refresh]);
+
   const clearNotice = useCallback(() => setNotice(null), []);
 
   return {
-    docs, tasks, error, loading, refreshing, uploading, notice,
-    refresh, retry: () => refresh(false), upload, removeDoc, clearNotice,
+    docs, tasks, error, loading, refreshing, uploading, notice, online,
+    refresh, retry: () => refresh(false), upload, removeDoc, removeTask, clearNotice,
   };
 }

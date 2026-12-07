@@ -1,9 +1,10 @@
 """Hand-written agent: Gemini function-calling loop (max 5 iterations)."""
 import asyncio
+import time
 
 from google.genai import types
 
-from .config import CHAT_MODEL, MAX_AGENT_STEPS, client, retry_call
+from .config import CHAT_MODEL, MAX_AGENT_STEPS, THINKING_LEVEL, client, retry_call
 from .mcp_client import McpSession
 from .rag import search
 
@@ -70,17 +71,21 @@ async def run_agent(message: str):
         tools=[TOOLS],
         # Gemini 3.x: Google recommends leaving temperature at its default
         **({} if CHAT_MODEL.startswith("gemini-3") else {"temperature": 0.2}),
+        **({"thinking_config": types.ThinkingConfig(thinking_level=THINKING_LEVEL)} if THINKING_LEVEL else {}),
         # We run the loop ourselves, so turn off the SDK's automatic tool execution.
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
     )
     contents = [types.Content(role="user", parts=[types.Part.from_text(text=message)])]
     answer = None
+    t_start = time.perf_counter()
 
     async with McpSession() as mcp:
-        for _ in range(MAX_AGENT_STEPS):
+        for n in range(1, MAX_AGENT_STEPS + 1):
             # 1) Ask the model what to do next
+            t0 = time.perf_counter()
             resp = await asyncio.to_thread(retry_call, client.models.generate_content,
                                            model=CHAT_MODEL, contents=contents, config=config)
+            print(f"[agent] model call {n}: {time.perf_counter() - t0:.1f}s")
             if not resp.candidates:             # blocked or empty response
                 answer = "The model returned no response. Please rephrase and try again."
                 break
@@ -92,7 +97,9 @@ async def run_agent(message: str):
             reply_parts = []
             for call in calls:                  # 3) run each requested tool
                 args = dict(call.args or {})
+                t1 = time.perf_counter()
                 for_model, for_ui = await run_tool(call.name, args, mcp, sources)
+                print(f"[agent] tool {call.name}: {time.perf_counter() - t1:.1f}s")
                 steps.append({"tool": call.name, "args": args, "result": for_ui})
                 # Gemini 3.x requires the response to carry the same id + name as the call
                 reply_parts.append(types.Part(function_response=types.FunctionResponse(
@@ -102,6 +109,7 @@ async def run_agent(message: str):
         if answer is None:
             answer = "I stopped after reaching the maximum number of steps."
 
+    print(f"[agent] total: {time.perf_counter() - t_start:.1f}s, steps: {len(steps)}")
     if NOT_FOUND.lower() in answer.lower().replace("’", "'"):
         sources = []
     unique, seen = [], set()

@@ -62,6 +62,7 @@ function httpError(status, text, data) {
 export const checkHealth = () => request('/health', {}, 5000);
 export const listDocuments = () => request('/documents', {}, 8000);
 export const getTasks = () => request('/tasks', {}, 8000);
+export const deleteTask = (id) => request(`/tasks/${id}`, { method: 'DELETE' }, 15000);
 export const deleteDocument = (name) =>
   request(`/documents/${encodeURIComponent(name)}`, { method: 'DELETE' }, 15000);
 

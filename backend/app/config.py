@@ -21,9 +21,11 @@ CHUNK_SIZE = 800      # characters per chunk
 CHUNK_OVERLAP = 150   # characters shared between neighbouring chunks
 TOP_K = 4             # chunks retrieved per query
 EMBED_BATCH = 50      # texts per embedding request (gemini-embedding-001 only)
-EMBED_WORKERS = 4     # parallel requests (gemini-embedding-2 embeds one text per request)
+EMBED_WORKERS = 8     # parallel requests (gemini-embedding-2 embeds one text per request)
 
 # ---- Agent settings ----
+# Optional speed-up for Gemini 3 models: set THINKING_LEVEL=low (or minimal) in .env. Empty = model default.
+THINKING_LEVEL = os.getenv("THINKING_LEVEL", "").strip()
 MAX_AGENT_STEPS = 5   # hard stop for the tool-calling loop
 
 # ---- Paths ----
@@ -50,5 +52,6 @@ def retry_call(fn, *args, max_tries=5, **kwargs):
             retryable = getattr(e, "code", None) in (429, 503)
             if not retryable or attempt == max_tries - 1:
                 raise
+            print(f"[gemini] error {e.code}: waiting {delay:.0f}s, then retry {attempt + 2}/{max_tries}")
             time.sleep(delay)
             delay *= 2  # exponential backoff

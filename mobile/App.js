@@ -27,7 +27,8 @@ export default function App() {
 
   const pillW = Math.max((segW - 8) / 2, 0);
   const count = b.docs ? b.docs.length : 0;
-  const status = b.docs !== null && !b.error ? { color: '#22c55e', text: 'Connected' }
+  const status = b.online === false ? { color: '#ef4444', text: 'Offline: cannot reach the server' }
+    : b.docs !== null && !b.error ? { color: '#22c55e', text: 'Connected' }
     : b.loading ? { color: '#f59e0b', text: 'Connecting…' }
     : { color: '#ef4444', text: 'Offline' };
 

@@ -1,18 +1,59 @@
 """FastAPI app: upload docs, list/delete docs, chat with the agent, list tasks."""
 import os
+import socket
 import sqlite3
+import time
 import traceback
+from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from . import rag
 from .agent import run_agent
-from .config import GEMINI_API_KEY, TASKS_DB, UPLOAD_DIR
+from .config import CHAT_MODEL, EMBED_MODEL, GEMINI_API_KEY, TASKS_DB, UPLOAD_DIR
 from .mcp_client import McpSession
 
-app = FastAPI(title="AI Knowledge Assistant")
+def lan_ip() -> str:
+    """The IP of this computer on the Wi-Fi (the address the phone must reach)."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))  # no data is sent; this only picks the right network card
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return "127.0.0.1"
+
+
+@asynccontextmanager
+async def lifespan(app):
+    ip = lan_ip()
+    print("\n" + "=" * 64)
+    print(" AI Knowledge Assistant backend is running")
+    print(f" Chat model: {CHAT_MODEL} | Embedding model: {EMBED_MODEL}")
+    print(f" Gemini key set: {bool(GEMINI_API_KEY)}")
+    print(f" TEST FROM YOUR PHONE: open  http://{ip}:8000/health  in Safari")
+    print(" If that page does not load, the app cannot connect either")
+    print(" (same Wi-Fi? firewall? VPN? did your computer's IP change?)")
+    print("=" * 64 + "\n")
+    yield
+
+
+app = FastAPI(title="AI Knowledge Assistant", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def log_slow_and_writes(request: Request, call_next):
+    """Print how long writes and slow requests take (so you can see where time goes)."""
+    t0 = time.perf_counter()
+    response = await call_next(request)
+    dt = time.perf_counter() - t0
+    if request.method != "GET" or dt > 1.0:
+        print(f"[api] {request.method} {request.url.path} -> {response.status_code} in {dt:.1f}s")
+    return response
+
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 if not GEMINI_API_KEY:
@@ -99,6 +140,22 @@ async def chat(req: ChatRequest):
     except Exception as e:
         traceback.print_exc()  # full error in the server terminal
         raise HTTPException(502, f"Agent error: {e}")
+
+
+@app.delete("/tasks/{task_id}")
+def delete_task(task_id: int):
+    if not TASKS_DB.exists():
+        raise HTTPException(404, "Task not found.")
+    conn = sqlite3.connect(TASKS_DB)
+    try:
+        cur = conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+        conn.commit()
+        deleted = cur.rowcount
+    finally:
+        conn.close()
+    if not deleted:
+        raise HTTPException(404, "Task not found.")
+    return {"deleted": task_id}
 
 
 @app.get("/tasks")

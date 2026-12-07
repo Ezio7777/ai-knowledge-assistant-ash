@@ -1,6 +1,7 @@
 """RAG: extract -> chunk -> embed -> store in ChromaDB -> search."""
 import os
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -98,8 +99,10 @@ def ingest(filename: str, path: Path) -> int:
             ids.append(f"{filename}-p{page}-c{idx}")
     if not docs:
         raise ValueError("No extractable text found (scanned PDF?).")
-    collection.add(ids=ids, documents=docs, metadatas=metas,
-                   embeddings=embed(docs, "RETRIEVAL_DOCUMENT", title=filename))
+    t0 = time.perf_counter()
+    vectors = embed(docs, "RETRIEVAL_DOCUMENT", title=filename)
+    print(f"[rag] embedded {len(docs)} chunks of {filename} in {time.perf_counter() - t0:.1f}s")
+    collection.add(ids=ids, documents=docs, metadatas=metas, embeddings=vectors)
     return len(docs)
 
 
