@@ -27,15 +27,21 @@ function apiError(kind, message) {
 async function request(path, options = {}, timeoutMs = 10000) {
   const url = BASE_URL + path;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
   let res;
   try {
     res = await fetch(url, { ...options, signal: controller.signal });
   } catch (e) {
-    if (e.name === 'AbortError') {
-      throw apiError('timeout', `No answer from ${url} after ${Math.round(timeoutMs / 1000)}s.`);
+    // Expo's fetch reports an abort as "Fetch request has been canceled" (not as AbortError),
+    // so we remember ourselves that OUR timer fired.
+    if (timedOut || e.name === 'AbortError') {
+      throw apiError('timeout', `No answer from ${url} after ${Math.round(timeoutMs / 1000)}s. Try again.`);
     }
     const msg = e.message || String(e);
+    if (/cancel|abort/i.test(msg)) {
+      throw apiError('network', `The request was interrupted (${msg}). Keep the app open while it runs and try again.`);
+    }
     if (/network|failed to fetch|connection|offline/i.test(msg)) {
       throw apiError('network', `Cannot reach ${url} (${msg}).`);
     }
@@ -56,7 +62,14 @@ async function request(path, options = {}, timeoutMs = 10000) {
 function httpError(status, text, data) {
   let detail = data && data.detail;
   if (Array.isArray(detail)) detail = detail.map((d) => d.msg || JSON.stringify(d)).join('; ');
-  return apiError('http', `${detail || (text || '').slice(0, 200) || 'Request failed'} (HTTP ${status})`);
+  // FastAPI's own "no such route" 404 has the detail "Not Found". Our code always says more
+  // ("Task not found."), so a bare "Not Found" means the running backend is OLD code.
+  if (status === 404 && detail === 'Not Found') {
+    detail = 'The backend does not know this route: it is running old code. Stop uvicorn and start it again.';
+  }
+  const err = apiError('http', `${detail || (text || '').slice(0, 200) || 'Request failed'} (HTTP ${status})`);
+  err.status = status;
+  return err;
 }
 
 export const checkHealth = () => request('/health', {}, 5000);

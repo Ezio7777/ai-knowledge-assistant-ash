@@ -39,15 +39,21 @@ export default function useBackend() {
     return () => sub.remove();
   }, [refresh]);
 
-  // Check the server every 8 seconds so the status dot is always the truth
+  // Check the server every 30 seconds, only while the app is on screen (not in the background).
+  // One failed ping is not enough to say "offline": the server may just be busy, so we need two in a row.
   useEffect(() => {
     let alive = true;
+    let fails = 0;
+    let id = null;
     const ping = async () => {
-      try { await checkHealth(); if (alive) setOnline(true); } catch (e) { if (alive) setOnline(false); }
+      try { await checkHealth(); fails = 0; if (alive) setOnline(true); }
+      catch (e) { fails += 1; if (alive && fails >= 2) setOnline(false); }
     };
-    ping();
-    const id = setInterval(ping, 8000);
-    return () => { alive = false; clearInterval(id); };
+    const start = () => { if (!id) { ping(); id = setInterval(ping, 30000); } };
+    const stop = () => { if (id) { clearInterval(id); id = null; } };
+    if (AppState.currentState === 'active') start();
+    const sub = AppState.addEventListener('change', (s) => (s === 'active' ? start() : stop()));
+    return () => { alive = false; stop(); sub.remove(); };
   }, []);
 
   // When the server comes back, load the data again
@@ -103,6 +109,10 @@ export default function useBackend() {
       await deleteTask(id);
       await refresh();
     } catch (e) {
+      if (e.status === 404 && /task not found/i.test(e.message)) {
+        await refresh();  // already gone on the server: just update the list
+        return;
+      }
       setNotice({ type: 'error', text: e.message });
     }
   }, [refresh]);

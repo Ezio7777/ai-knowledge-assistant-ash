@@ -2,20 +2,13 @@
 import os
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import chromadb
 from chromadb.config import Settings
-from google.genai import types
 from pypdf import PdfReader
 
-from .config import (CHROMA_DIR, CHUNK_OVERLAP, CHUNK_SIZE, EMBED_BATCH, EMBED_MODEL,
-                     EMBED_WORKERS, TOP_K, UPLOAD_DIR, client, retry_call)
-
-# gemini-embedding-2 has no task_type (the task is written into the text instead) and
-# returns ONE combined vector per request, so we send one text per request.
-EMBED_V2 = "embedding-2" in EMBED_MODEL
+from .config import CHROMA_DIR, CHUNK_OVERLAP, CHUNK_SIZE, EMBED_BATCH, EMBED_MODEL, TOP_K, UPLOAD_DIR, client
 
 # Persistent vector DB on disk; "cosine" = compare vector direction, not length.
 # The collection name contains the embedding model: vectors from different models are NOT
@@ -46,43 +39,14 @@ def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP):
     return chunks
 
 
-def _format(text: str, task_type: str, title):
-    """gemini-embedding-2: the task goes into the text. Older models use task_type instead."""
-    if not EMBED_V2:
-        return text
-    if task_type == "RETRIEVAL_QUERY":
-        return f"task: search result | query: {text}"
-    return f"title: {title or 'none'} | text: {text}"
-
-
-def _embed_request(texts, task_type: str, title):
-    """One API request. Each text is wrapped in its own Content."""
-    contents = [types.Content(parts=[types.Part.from_text(text=_format(t, task_type, title))]) for t in texts]
-    kwargs = {} if EMBED_V2 else {"config": types.EmbedContentConfig(task_type=task_type)}
-    res = retry_call(client.models.embed_content, model=EMBED_MODEL, contents=contents, **kwargs)
-    return [e.values for e in (res.embeddings or [])]
-
-
-def _embed_one(text: str, task_type: str, title):
-    got = _embed_request([text], task_type, title)
-    if len(got) != 1:
-        raise RuntimeError(f"Embedding API returned {len(got)} vectors for 1 text.")
-    return got[0]
-
-
-def embed(texts, task_type: str, title=None):
+def embed(texts):
     """Return exactly one vector per text (or raise a clear error).
-    task_type = RETRIEVAL_DOCUMENT or RETRIEVAL_QUERY."""
-    if EMBED_V2:
-        with ThreadPoolExecutor(max_workers=EMBED_WORKERS) as pool:  # keeps the input order
-            return list(pool.map(lambda t: _embed_one(t, task_type, title), texts))
+    OpenAI takes a list of texts in one request and returns one vector per text, in order."""
     vectors = []
     for i in range(0, len(texts), EMBED_BATCH):
         batch = texts[i:i + EMBED_BATCH]
-        got = _embed_request(batch, task_type, title)
-        if len(got) != len(batch):  # API merged the batch into one vector -> one request per text
-            got = [_embed_one(t, task_type, title) for t in batch]
-        vectors.extend(got)
+        res = client.embeddings.create(model=EMBED_MODEL, input=batch)
+        vectors.extend(d.embedding for d in sorted(res.data, key=lambda d: d.index))
     if len(vectors) != len(texts):
         raise RuntimeError(f"Embedding count mismatch: {len(vectors)} vectors for {len(texts)} texts.")
     return vectors
@@ -100,17 +64,30 @@ def ingest(filename: str, path: Path) -> int:
     if not docs:
         raise ValueError("No extractable text found (scanned PDF?).")
     t0 = time.perf_counter()
-    vectors = embed(docs, "RETRIEVAL_DOCUMENT", title=filename)
+    vectors = embed(docs)
     print(f"[rag] embedded {len(docs)} chunks of {filename} in {time.perf_counter() - t0:.1f}s")
     collection.add(ids=ids, documents=docs, metadatas=metas, embeddings=vectors)
     return len(docs)
 
 
+def reindex_uploads():
+    """After switching EMBED_MODEL the new collection is empty, but the original files are still in
+    data/uploads. Index every file that is not in the collection yet, so nobody has to re-upload."""
+    have = {d["name"] for d in list_documents()}
+    for f in sorted(UPLOAD_DIR.glob("*")):
+        if f.suffix.lower() in (".pdf", ".txt") and f.name not in have:
+            try:
+                print(f"[rag] re-indexing {f.name} with {EMBED_MODEL} ...")
+                ingest(f.name, f)
+            except Exception as e:  # one bad file must not stop the server from starting
+                print(f"[rag] could not re-index {f.name}: {e}")
+
+
 def search(query: str, k: int = TOP_K):
     """Embed the query, return the k most similar chunks."""
-    if collection.count() == 0:
+    if collection.count() == 0 or not query.strip():
         return []
-    qvec = embed([query], "RETRIEVAL_QUERY")[0]
+    qvec = embed([query])[0]
     res = collection.query(query_embeddings=[qvec], n_results=min(k, collection.count()),
                            include=["documents", "metadatas", "distances"])
     hits = []

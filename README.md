@@ -9,10 +9,10 @@ Upload PDF/TXT documents, ask questions (answers cite file + page), and let an A
  Expo app (Chat | Documents)
         |  HTTP/JSON
         v
- FastAPI  ──/upload──>  RAG: pypdf -> chunk(800/150) -> Gemini embeddings -> ChromaDB (cosine)
+ FastAPI  ──/upload──>  RAG: pypdf -> chunk(800/150) -> OpenAI embeddings -> ChromaDB (cosine)
     |
-    └─/chat──> Agent loop (max 5 steps, Gemini function calling)
-                  |-- search_documents ──> ChromaDB top-4 chunks (RETRIEVAL_QUERY embedding)
+    └─/chat──> Agent loop (max 5 steps, OpenAI function calling)
+                  |-- search_documents ──> ChromaDB top-4 chunks (query embedding)
                   |-- create_task ──────┐
                   └-- get_current_datetime ┤   MCP client (stdio)
                                           v
@@ -22,31 +22,31 @@ Upload PDF/TXT documents, ask questions (answers cite file + page), and let an A
 ```
 
 ## Tech stack
-Expo (JS) · FastAPI · Python 3.11 · Gemini (default `gemini-3.5-flash-lite` + `gemini-embedding-2`, set in `.env`; google-genai) · ChromaDB · pypdf · official `mcp` SDK (FastMCP, stdio) · SQLite.
-Model names come from `LLM_MODEL` / `EMBED_MODEL` in `.env`; `gemini-embedding-001` and `gemini-2.5-*` also work.
+Expo (JS) · FastAPI · Python 3.11 · OpenAI (default `gpt-6-luna` + `text-embedding-3-small`, set in `.env`; openai SDK) · ChromaDB · pypdf · official `mcp` SDK (FastMCP, stdio) · SQLite.
+Model names come from `LLM_MODEL` / `EMBED_MODEL` in `.env`; any OpenAI chat model with function calling works (e.g. `gpt-6.1-terra`), and `text-embedding-3-large` works as the embedding model.
 
 ## Setup
 
 ### 1. Backend (Windows + Mac)
-Get a free key at https://aistudio.google.com/apikey
+Get a key at https://platform.openai.com/api-keys and add a little prepaid credit (Billing). The API is billed separately from ChatGPT.
 
 **Mac / Linux**
 ```bash
-cp .env.example .env          # then put GEMINI_API_KEY in .env
+cp .env.example .env          # then put OPENAI_API_KEY in .env
 cd backend
 python3.11 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-uvicorn app.main:app --host 0.0.0.0 --port 8000
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 **Windows (PowerShell)**
 ```powershell
-copy .env.example .env        # then put GEMINI_API_KEY in .env
+copy .env.example .env        # then put OPENAI_API_KEY in .env
 cd backend
 py -3.11 -m venv .venv ; .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-uvicorn app.main:app --host 0.0.0.0 --port 8000
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
-Check: open http://localhost:8000/health -> `{"status":"ok","gemini_key_set":true}`.
+Check: open http://localhost:8000/health -> `{"status":"ok","openai_key_set":true,...}`.
 `--host 0.0.0.0` is required so your phone can reach it.
 
 ### 2. Find your LAN IP
@@ -86,9 +86,11 @@ Set `MANUAL_BASE_URL` in `mobile/src/api.js` to that URL (no trailing slash) and
 ## Environment variables
 | Var | Required | Meaning |
 |---|---|---|
-| `GEMINI_API_KEY` | yes | Google AI Studio key |
-| `LLM_MODEL` | no | Chat model (default `gemini-3.5-flash-lite`) |
-| `EMBED_MODEL` | no | Embedding model (default `gemini-embedding-2`). Changing it starts a new empty index: re-upload your documents. |
+| `OPENAI_API_KEY` | yes | OpenAI API key (platform.openai.com) |
+| `LLM_MODEL` | no | Chat model (default `gpt-6-luna`) |
+| `EMBED_MODEL` | no | Embedding model (default `text-embedding-3-small`). Changing it starts a new index; files already in `data/uploads` are re-indexed automatically at startup. |
+| `REASONING_EFFORT` | no | `minimal` / `low` / `medium` / `high` for faster answers on reasoning models |
+| `LOG_HEALTH` | no | Set to `1` to print `/health` lines in the terminal (hidden by default) |
 | `DATA_DIR` | no | Folder for Chroma, uploads, tasks.db (default `<repo>/data`) |
 
 ## API
@@ -139,7 +141,7 @@ Download the APK from the link EAS prints. An APK can't use plain `http://` LAN 
 ## Deploy backend on Render
 1. Push the repo to GitHub.
 2. Render -> New -> Blueprint -> select the repo (uses `render.yaml`, Docker build from repo root).
-3. Set env var `GEMINI_API_KEY`.
+3. Set env var `OPENAI_API_KEY`.
 4. Use `https://<service>.onrender.com` as `MANUAL_BASE_URL`.
 
 Free tier notes: the service sleeps when idle (first request is slow) and the disk is ephemeral, so uploaded docs/tasks are lost on restart.
@@ -151,14 +153,15 @@ Free tier notes: the service sleeps when idle (first request is slow) and the di
 - MCP server is spawned per chat request (simple, adds ~1s); a long-lived connection would be faster.
 - No streaming responses or chat memory across requests.
 - Ephemeral storage on Render free tier; use a persistent disk or managed vector DB (pgvector) for production.
-- Tasks list is read-only in the app (no complete/delete).
+- Tasks can be deleted in the app but not marked complete.
 
 ## Troubleshooting
 | Symptom in the app | Cause / fix |
 |---|---|
 | "Can't reach the backend" | Backend not running, different Wi-Fi, Local Network permission off, or firewall. The card lists the exact URL and checks. |
-| Upload error "GEMINI_API_KEY is not set" | Create `.env` in the repo root with your key, restart uvicorn. |
-| Upload error "Indexing failed: ... API key not valid / 403 / 429" | Wrong key or quota; full traceback is printed in the backend terminal. |
+| Upload error "OPENAI_API_KEY is not set" | Create `.env` in the repo root with your key, restart uvicorn. |
+| Upload error "OpenAI rejected the API key" / "no credit left" / "rate limit" | Wrong key, no prepaid credit, or too many requests; full traceback is printed in the backend terminal. |
+| Delete task says "running old code" (HTTP 404) | The backend was started before that code existed. Stop uvicorn and start it again (use `--reload`). |
 | Chat locked with "Upload a document to start" | By design: upload a PDF/TXT first. |
 | Red "Agent error: ..." in chat | Read the backend terminal; the full traceback is printed there. |
 | Bundling error `Unable to resolve react-native/unstable-internals-do-not-use` | react-native and expo versions don't match. Run the 3 `npx expo install` commands in the Mobile setup step, then `npx expo start -c`. |

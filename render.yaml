@@ -7,5 +7,9 @@ services:
     dockerContext: .
     healthCheckPath: /health
     envVars:
-      - key: GEMINI_API_KEY
+      - key: OPENAI_API_KEY
         sync: false
+      - key: LLM_MODEL
+        value: gpt-6-luna
+      - key: EMBED_MODEL
+        value: text-embedding-3-small
